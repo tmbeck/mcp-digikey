@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) once it hits 1.0.
 
 ## [Unreleased]
 
+### Changed
+
+- `uv.lock` refreshed (fastmcp 3.4.11, starlette 1.10, pydantic 2.14.4, etc.),
+  limited to releases at least 7 days old.
+
 ## [0.4.0] - 2026-10-17
 
 ### Breaking
