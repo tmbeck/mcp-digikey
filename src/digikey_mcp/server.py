@@ -500,7 +500,7 @@ def get_package_type_by_quantity(
         Field(description="Packaging for the remainder outside a full reel: CT or DKR."),
     ] = None,
 ) -> dict[str, Any]:
-    """Split a quantity into standard reels plus a remainder package (CT cut tape / DKR Digi-Reel)."""
+    """Split a quantity into standard reels plus a remainder package (CT or DKR)."""
     params: dict[str, Any] = {"requestedQuantity": requested_quantity}
     if packaging_preference:
         params["packagingPreference"] = packaging_preference
