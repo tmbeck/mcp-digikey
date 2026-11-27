@@ -14,6 +14,9 @@ follows [Semantic Versioning](https://semver.org/) once it hits 1.0.
 
 ### Fixed
 
+- `.env` is now discovered from the launch directory, so an installed `digikey-mcp`
+  picks up a project's `.env` (previously it searched from site-packages).
+
 - Malformed `expires_in` in the OAuth response now raises `DigiKeyAPIError`.
 - `_get_client()` initialisation is lock-guarded.
 

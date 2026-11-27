@@ -461,3 +461,15 @@ def test_get_client_builds_once_across_threads(monkeypatch):
     [t.start() for t in ts]
     [t.join() for t in ts]
     assert len(built) == 1
+
+
+def test_env_file_found_from_cwd(tmp_path, monkeypatch):
+    from digikey_mcp.server import _build_client_from_env
+
+    (tmp_path / ".env").write_text("CLIENT_ID=from-dotenv\nCLIENT_SECRET=s\n")
+    monkeypatch.delenv("CLIENT_ID", raising=False)
+    monkeypatch.delenv("CLIENT_SECRET", raising=False)
+    monkeypatch.chdir(tmp_path)
+    assert _build_client_from_env().client_id == "from-dotenv"
+    monkeypatch.delenv("CLIENT_ID")
+    monkeypatch.delenv("CLIENT_SECRET")

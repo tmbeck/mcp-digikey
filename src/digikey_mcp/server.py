@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
 import requests
-from dotenv import load_dotenv
+from dotenv import find_dotenv, load_dotenv
 from fastmcp import FastMCP
 from pydantic import Field
 from requests.adapters import HTTPAdapter
@@ -217,7 +217,9 @@ class DigiKeyClient:
 
 
 def _build_client_from_env() -> DigiKeyClient:
-    load_dotenv()
+    # usecwd: an installed tool's own path is site-packages, so search from the
+    # launching project's directory (MCP clients start servers there).
+    load_dotenv(find_dotenv(usecwd=True))
     client_id = os.getenv("CLIENT_ID")
     client_secret = os.getenv("CLIENT_SECRET")
     if not client_id or not client_secret:
