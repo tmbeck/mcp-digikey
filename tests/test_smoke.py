@@ -22,6 +22,7 @@ EXPECTED_TOOLS = {
     "get_product_pricing",
     "get_pricing_by_quantity",
     "get_digi_reel_pricing",
+    "get_package_type_by_quantity",
 }
 
 
@@ -374,3 +375,89 @@ def test_customer_id_must_be_numeric():
         props = tool.parameters.get("properties", {})
         if "customer_id" in props:
             assert props["customer_id"]["pattern"] == r"^[0-9]{1,20}$", tool.name
+
+
+# ---------- gap closures ----------
+
+
+def _capture(monkeypatch):
+    """Patch the module client; return list that collects request kwargs."""
+    import digikey_mcp.server as srv
+
+    seen: list[dict] = []
+
+    class _C:
+        def request(self, method, path, **kw):
+            seen.append({"method": method, "path": path, **kw})
+            return {}
+
+    monkeypatch.setattr(srv, "_client", _C())
+    return seen
+
+
+def test_keyword_search_extra_filters(monkeypatch):
+    from digikey_mcp.server import keyword_search
+
+    seen = _capture(monkeypatch)
+    keyword_search(
+        "x",
+        status_id="0",
+        packaging_id="1",
+        series_id="2",
+        marketplace_filter="ExcludeMarketPlace",
+        tariff_filter="ExcludeTariff",
+        min_quantity_available=10,
+    )
+    f = seen[0]["json"]["FilterOptionsRequest"]
+    assert f["StatusFilter"] == [{"Id": "0"}]
+    assert f["PackagingFilter"] == [{"Id": "1"}]
+    assert f["SeriesFilter"] == [{"Id": "2"}]
+    assert f["MarketPlaceFilter"] == "ExcludeMarketPlace"
+    assert f["TariffFilter"] == "ExcludeTariff"
+    assert f["MinimumQuantityAvailable"] == 10
+
+
+def test_keyword_search_rejects_bad_enum_schema():
+    from digikey_mcp.server import mcp
+
+    props = _tools(mcp)["keyword_search"].parameters["properties"]
+    assert "ExcludeTariff" in str(props["tariff_filter"])
+    assert "MarketPlaceOnly" in str(props["marketplace_filter"])
+
+
+def test_package_type_by_quantity(monkeypatch):
+    from digikey_mcp.server import get_package_type_by_quantity
+
+    seen = _capture(monkeypatch)
+    get_package_type_by_quantity("A/B", 500, packaging_preference="CT")
+    assert seen[0]["path"] == "/products/v4/search/packagetypebyquantity/A%2FB"
+    assert seen[0]["params"] == {"requestedQuantity": 500, "packagingPreference": "CT"}
+
+
+def test_bad_expires_in_raises_api_error(monkeypatch):
+    import pytest
+
+    from digikey_mcp.server import DigiKeyAPIError, DigiKeyClient
+
+    client = DigiKeyClient("cid", "secret")
+    monkeypatch.setattr(
+        client._session,
+        "post",
+        lambda *a, **k: _FakeHTTPResp(200, {"access_token": "t", "expires_in": "soon"}),
+    )
+    with pytest.raises(DigiKeyAPIError):
+        client._fetch_token()
+
+
+def test_get_client_builds_once_across_threads(monkeypatch):
+    import threading
+
+    import digikey_mcp.server as srv
+
+    monkeypatch.setattr(srv, "_client", None)
+    built = []
+    monkeypatch.setattr(srv, "_build_client_from_env", lambda: built.append(1) or object())
+    ts = [threading.Thread(target=srv._get_client) for _ in range(20)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert len(built) == 1

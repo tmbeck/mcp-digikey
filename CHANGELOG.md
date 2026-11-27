@@ -6,6 +6,17 @@ follows [Semantic Versioning](https://semver.org/) once it hits 1.0.
 
 ## [Unreleased]
 
+### Added
+
+- `keyword_search`: `status_id`, `packaging_id`, `series_id`, `marketplace_filter`,
+  `tariff_filter`, `min_quantity_available` (all under `FilterOptionsRequest`).
+- `get_package_type_by_quantity` tool (`/packagetypebyquantity/{productNumber}`).
+
+### Fixed
+
+- Malformed `expires_in` in the OAuth response now raises `DigiKeyAPIError`.
+- `_get_client()` initialisation is lock-guarded.
+
 ### Changed
 
 - `uv.lock` refreshed (fastmcp 3.4.11, starlette 1.10, pydantic 2.14.4, etc.),

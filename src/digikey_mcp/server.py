@@ -8,7 +8,7 @@ import threading
 import time
 import urllib.parse
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import requests
 from dotenv import load_dotenv
@@ -140,14 +140,14 @@ class DigiKeyClient:
                 f"DigiKey OAuth failed ({resp.status_code}): {detail}. "
                 "Check CLIENT_ID/CLIENT_SECRET and USE_SANDBOX."
             )
+        # DigiKey returns expires_in in seconds (typically ~600). Fall back to a
+        # conservative 5min if missing.
         try:
             payload = resp.json()
             token = payload["access_token"]
-        except (ValueError, KeyError, TypeError) as exc:
+            expires_in = int(payload.get("expires_in", 300))
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
             raise DigiKeyAPIError("DigiKey OAuth returned an unexpected response body.") from exc
-        # DigiKey returns expires_in in seconds (typically ~600). Fall back to a
-        # conservative 5min if missing.
-        expires_in = int(payload.get("expires_in", 300))
         self._token = token
         self._token_expires_at = time.monotonic() + expires_in - self._TOKEN_REFRESH_SKEW_SEC
         logger.debug(
@@ -241,13 +241,15 @@ def _build_client_from_env() -> DigiKeyClient:
 
 mcp = FastMCP("DigiKey MCP Server")
 _client: DigiKeyClient | None = None
+_client_lock = threading.Lock()
 
 
 def _get_client() -> DigiKeyClient:
     global _client
-    if _client is None:
-        _client = _build_client_from_env()
-    return _client
+    with _client_lock:
+        if _client is None:
+            _client = _build_client_from_env()
+        return _client
 
 
 # Per swagger: keyword_search's FilterOptionsRequest.SearchOptions enum.
@@ -354,6 +356,30 @@ def keyword_search(
         str,
         Field(description="Sort direction.", pattern="^(Ascending|Descending)$"),
     ] = "Ascending",
+    status_id: Annotated[
+        str | None,
+        Field(description="Restrict to a product-status filter ID (from a prior search's facets)."),
+    ] = None,
+    packaging_id: Annotated[
+        str | None,
+        Field(description="Restrict to a packaging filter ID (from a prior search's facets)."),
+    ] = None,
+    series_id: Annotated[
+        str | None,
+        Field(description="Restrict to a series filter ID (from a prior search's facets)."),
+    ] = None,
+    marketplace_filter: Annotated[
+        Literal["NoFilter", "ExcludeMarketPlace", "MarketPlaceOnly"] | None,
+        Field(description="Include/exclude marketplace products."),
+    ] = None,
+    tariff_filter: Annotated[
+        Literal["None", "ExcludeTariff", "TariffOnly"] | None,
+        Field(description="Include/exclude products subject to tariffs."),
+    ] = None,
+    min_quantity_available: Annotated[
+        int | None,
+        Field(description="Only return products with at least this much stock.", ge=0),
+    ] = None,
 ) -> dict[str, Any]:
     """Search DigiKey products by keyword or part number."""
     body: dict[str, Any] = {"Keywords": keywords, "Limit": limit, "Offset": offset}
@@ -363,6 +389,19 @@ def keyword_search(
         filter_options["ManufacturerFilter"] = [{"Id": str(manufacturer_id)}]
     if category_id:
         filter_options["CategoryFilter"] = [{"Id": str(category_id)}]
+    for key, value in (
+        ("StatusFilter", status_id),
+        ("PackagingFilter", packaging_id),
+        ("SeriesFilter", series_id),
+    ):
+        if value:
+            filter_options[key] = [{"Id": str(value)}]
+    if marketplace_filter:
+        filter_options["MarketPlaceFilter"] = marketplace_filter
+    if tariff_filter:
+        filter_options["TariffFilter"] = tariff_filter
+    if min_quantity_available is not None:
+        filter_options["MinimumQuantityAvailable"] = min_quantity_available
     parsed_options = _parse_search_options(search_options, KEYWORD_SEARCH_OPTIONS, "search_options")
     if parsed_options:
         filter_options["SearchOptions"] = parsed_options
@@ -446,6 +485,29 @@ def get_alternate_packaging(product_number: ProductNumber) -> dict[str, Any]:
     return _get_client().request(
         "GET",
         f"/products/v4/search/{_qp(product_number)}/alternatepackaging",
+    )
+
+
+@mcp.tool()
+def get_package_type_by_quantity(
+    product_number: ProductNumber,
+    requested_quantity: Annotated[
+        int,
+        Field(description="Quantity you want to buy.", ge=1),
+    ],
+    packaging_preference: Annotated[
+        Literal["CT", "DKR"] | None,
+        Field(description="Packaging for the remainder outside a full reel: CT or DKR."),
+    ] = None,
+) -> dict[str, Any]:
+    """Split a quantity into standard reels plus a remainder package (CT cut tape / DKR Digi-Reel)."""
+    params: dict[str, Any] = {"requestedQuantity": requested_quantity}
+    if packaging_preference:
+        params["packagingPreference"] = packaging_preference
+    return _get_client().request(
+        "GET",
+        f"/products/v4/search/packagetypebyquantity/{_qp(product_number)}",
+        params=params,
     )
 
 
